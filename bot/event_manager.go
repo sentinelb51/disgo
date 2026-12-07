@@ -154,7 +154,9 @@ func (e *eventManagerImpl) HandleHTTPEvent(respondFunc httpserver.RespondFunc, e
 
 func (e *eventManagerImpl) DispatchEvent(event Event) {
 	e.eventListenerMu.Lock()
-	listeners := slices.Clone(e.eventListeners)
+	// Add and RemoveEventListeners copy on write: the listeners read here stay as they are while they are called
+	// outside the lock, which lets a listener add or remove listeners
+	listeners := e.eventListeners
 	async := e.asyncEventsEnabled
 	e.eventListenerMu.Unlock()
 
@@ -180,7 +182,7 @@ func (e *eventManagerImpl) dispatch(listener EventListener, event Event) {
 func (e *eventManagerImpl) AddEventListeners(listeners ...EventListener) {
 	e.eventListenerMu.Lock()
 	defer e.eventListenerMu.Unlock()
-	e.eventListeners = append(e.eventListeners, listeners...)
+	e.eventListeners = append(slices.Clip(e.eventListeners), listeners...)
 }
 
 func (e *eventManagerImpl) RemoveEventListeners(listeners ...EventListener) {
@@ -189,7 +191,7 @@ func (e *eventManagerImpl) RemoveEventListeners(listeners ...EventListener) {
 	for _, listener := range listeners {
 		for i, l := range e.eventListeners {
 			if l == listener {
-				e.eventListeners = slices.Delete(e.eventListeners, i, i+1)
+				e.eventListeners = slices.Concat(e.eventListeners[:i], e.eventListeners[i+1:])
 				break
 			}
 		}

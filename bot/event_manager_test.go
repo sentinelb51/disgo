@@ -43,3 +43,40 @@ func TestHandleGatewayEventHandlerPanic(t *testing.T) {
 		t.Errorf("the panic wasn't logged: %q", logged.String())
 	}
 }
+
+func BenchmarkDispatchEvent(b *testing.B) {
+	manager := NewEventManager(nil,
+		WithListenerFunc(func(*testEvent) {}),
+		WithListenerFunc(func(*testEvent) {}),
+		WithListenerFunc(func(*testEvent) {}),
+	)
+	event := &testEvent{}
+
+	b.ReportAllocs()
+	for b.Loop() {
+		manager.DispatchEvent(event)
+	}
+}
+
+// A listener removing another mid-dispatch leaves that dispatch's listeners as they were when it began: each later
+// one gets the event once
+func TestDispatchEventListenerRemovesAnother(t *testing.T) {
+	manager := NewEventManager(nil)
+	var second, third int
+	secondListener := NewListenerFunc(func(*testEvent) { second++ })
+	manager.AddEventListeners(
+		NewListenerFunc(func(*testEvent) { manager.RemoveEventListeners(secondListener) }),
+		secondListener,
+		NewListenerFunc(func(*testEvent) { third++ }),
+	)
+
+	manager.DispatchEvent(&testEvent{})
+	if second != 1 || third != 1 {
+		t.Fatalf("listeners after the removing one got the event %d and %d times, want 1 and 1", second, third)
+	}
+
+	manager.DispatchEvent(&testEvent{})
+	if second != 1 || third != 2 {
+		t.Fatalf("after removal: %d and %d, want 1 and 2", second, third)
+	}
+}
