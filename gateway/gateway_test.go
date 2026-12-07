@@ -347,6 +347,43 @@ func nextIdentify(t *testing.T, identified <-chan string) string {
 	}
 }
 
+// Identify properties set empty are sent empty, not as the defaults, which name the host's OS and the library
+func TestGatewayIdentifyPropertiesSetEmpty(t *testing.T) {
+	t.Parallel()
+
+	properties := make(chan IdentifyCommandDataProperties, 1)
+	g := newTestGateway(t, func(n int, c *testConn) {
+		if err := c.write(OpcodeHello, 0, "", `{"heartbeat_interval":60000}`); err != nil {
+			return
+		}
+		frame, err := c.read()
+		if err != nil || frame.Op != OpcodeIdentify {
+			return
+		}
+		var d struct {
+			Properties IdentifyCommandDataProperties `json:"properties"`
+		}
+		_ = json.Unmarshal(frame.D, &d)
+		properties <- d.Properties
+		_ = c.write(OpcodeDispatch, 1, EventTypeReady, `{"v":10,"session_id":"session"}`)
+		for {
+			if _, err = c.read(); err != nil {
+				return
+			}
+		}
+	}, WithOS(""), WithBrowser(""), WithDevice(""))
+	openTestGateway(t, g)
+
+	select {
+	case sent := <-properties:
+		if sent != (IdentifyCommandDataProperties{}) {
+			t.Fatalf("identify properties: %+v, want them empty as set", sent)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("no identify")
+	}
+}
+
 // A presence sent is sent again when the Gateway identifies again
 func TestGatewayPresenceKeptForIdentify(t *testing.T) {
 	t.Parallel()

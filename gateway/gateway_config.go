@@ -18,6 +18,10 @@ func defaultConfig() config {
 		ShardCount:      1,
 		AutoReconnect:   true,
 		EnableResumeURL: true,
+		// set here, not in apply: one set empty sends nothing about the host
+		OS:      runtime.GOOS,
+		Browser: libinfo.Name,
+		Device:  libinfo.Name,
 	}
 }
 
@@ -86,15 +90,6 @@ func (c *config) apply(opts []ConfigOpt) {
 	c.Logger = c.Logger.With(slog.String("name", "gateway"), slog.Int("shard_id", c.ShardID), slog.Int("shard_count", c.ShardCount))
 	if c.URL == "" {
 		c.URL = URL
-	}
-	if c.OS == "" {
-		c.OS = runtime.GOOS
-	}
-	if c.Browser == "" {
-		c.Browser = libinfo.Name
-	}
-	if c.Device == "" {
-		c.Device = libinfo.Name
 	}
 	if c.Dialer == nil {
 		c.Dialer = websocket.DefaultDialer
