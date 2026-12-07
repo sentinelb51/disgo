@@ -127,6 +127,7 @@ gateway.Message{
       Poll: nil
       Call: nil
       SharedClientTheme: nil
+      Actor: nil
       Nonce: "1422876543210987999"
     }
   }

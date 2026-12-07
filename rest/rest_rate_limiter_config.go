@@ -7,7 +7,6 @@ import (
 
 func defaultRateLimiterConfig() rateLimiterConfig {
 	return rateLimiterConfig{
-		Logger:          slog.Default(),
 		MaxRetries:      MaxRetries,
 		CleanupInterval: CleanupInterval,
 	}
@@ -19,17 +18,20 @@ type rateLimiterConfig struct {
 	CleanupInterval time.Duration
 }
 
-// RateLimiterConfigOpt can be used to supply optional parameters to NewRateLimiter.
+// RateLimiterConfigOpt can be used to supply optional parameters to [NewRateLimiter].
 type RateLimiterConfigOpt func(config *rateLimiterConfig)
 
 func (c *rateLimiterConfig) apply(opts []RateLimiterConfigOpt) {
 	for _, opt := range opts {
 		opt(c)
 	}
+	if c.Logger == nil {
+		c.Logger = slog.Default()
+	}
 	c.Logger = c.Logger.With(slog.String("name", "rest_rate_limiter"))
 }
 
-// WithRateLimiterLogger applies a custom logger to the rest rate limiter.
+// WithRateLimiterLogger applies a custom [slog.Logger] to the rest rate limiter.
 func WithRateLimiterLogger(logger *slog.Logger) RateLimiterConfigOpt {
 	return func(config *rateLimiterConfig) {
 		config.Logger = logger

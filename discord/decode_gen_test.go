@@ -69,6 +69,16 @@ var generatedDecoders = []generatedDecoder{
 			v := new(DefaultReactionEmoji)
 			return v, jsonv2.Unmarshal(data, v, decodeOptions)
 		}},
+	{"EmbedAudio",
+		func(dec *jsontext.Decoder) (any, error) {
+			v, d := new(EmbedAudio), enterDecode(dec)
+			defer leaveDecode(d)
+			return v, d.decodeEmbedAudio(v)
+		},
+		func(data []byte) (any, error) {
+			v := new(EmbedAudio)
+			return v, jsonv2.Unmarshal(data, v, decodeOptions)
+		}},
 	{"EmbedAuthor",
 		func(dec *jsontext.Decoder) (any, error) {
 			v, d := new(EmbedAuthor), enterDecode(dec)

@@ -36,7 +36,7 @@ func (l *heldLimiter) Wait(context.Context, RateLimiterCommandType) error {
 func sendGateway(status Status, limiter RateLimiter) (*gatewayImpl, *writtenTransport) {
 	g := New("token", nil).(*gatewayImpl)
 	conn := &writtenTransport{}
-	g.conn, g.status, g.config.RateLimiter = conn, status, limiter
+	g.conn, g.status, g.rateLimiter = conn, status, limiter
 	return g, conn
 }
 

@@ -214,6 +214,37 @@ func (d *decodeState) decodeDefaultReactionEmoji(v *DefaultReactionEmoji) error 
 	return endObject(d)
 }
 
+func (d *decodeState) decodeEmbedAudio(v *EmbedAudio) error {
+	if more, err := beginObject(d, v); !more {
+		return err
+	}
+
+	for d.dec.PeekKind() == '"' {
+		name, err := d.dec.ReadValue()
+		if err != nil {
+			return err
+		}
+
+		switch string(name) {
+		case `"url"`:
+			err = decodeString[string](d, &v.URL)
+		case `"proxy_url"`:
+			err = decodeString[string](d, &v.ProxyURL)
+		case `"content_type"`:
+			err = decodeString[string](d, &v.ContentType)
+		case `"description"`:
+			err = decodeString[string](d, &v.Description)
+		default:
+			err = otherMember(d, name, v)
+		}
+		if err != nil {
+			return err
+		}
+	}
+
+	return endObject(d)
+}
+
 func (d *decodeState) decodeEmbedAuthor(v *EmbedAuthor) error {
 	if more, err := beginObject(d, v); !more {
 		return err
@@ -2336,6 +2367,8 @@ func (d *decodeState) decodeEmbedWire(v *embedWire) error {
 			err = decodePtr(d, &v.embedFields.Thumbnail, (*decodeState).decodeEmbedResource)
 		case `"video"`:
 			err = decodePtr(d, &v.embedFields.Video, (*decodeState).decodeEmbedResource)
+		case `"audio"`:
+			err = decodePtr(d, &v.embedFields.Audio, (*decodeState).decodeEmbedAudio)
 		case `"provider"`:
 			err = decodePtr(d, &v.embedFields.Provider, (*decodeState).decodeEmbedProvider)
 		case `"author"`:
@@ -3092,6 +3125,8 @@ func (d *decodeState) decodeMessageWire(v *messageWire) error {
 			err = decodePtr(d, &v.messageFields.Call, (*decodeState).decodeMessageCall)
 		case `"shared_client_theme"`:
 			err = decodePtr(d, &v.messageFields.SharedClientTheme, (*decodeState).decodeSharedClientTheme)
+		case `"actor"`:
+			err = decodePtr(d, &v.messageFields.Actor, (*decodeState).decodeUser)
 		case `"nonce"`:
 			err = jsonMethod[Nonce](d, &v.messageFields.Nonce)
 		default:

@@ -101,6 +101,7 @@ func gatewayHandlerThreadMembersUpdate(client *bot.Client, sequenceNumber int, s
 		client.Caches.AddMember(addedMember.Member)
 
 		if addedMember.Presence != nil {
+			addedMember.Presence.GuildID = event.GuildID
 			client.Caches.AddPresence(*addedMember.Presence)
 		}
 

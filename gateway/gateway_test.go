@@ -291,7 +291,7 @@ func TestGatewayHeartbeatACKBeforeSendReturns(t *testing.T) {
 				return
 			}
 		}
-	}, WithRateLimiter(slowUnlockRateLimiter{delay: 20 * time.Millisecond}))
+	}, WithRateLimiterFunc(func() RateLimiter { return slowUnlockRateLimiter{delay: 20 * time.Millisecond} }))
 	openTestGateway(t, g)
 
 	select {
@@ -563,6 +563,55 @@ func TestGatewayCloseStopsReconnect(t *testing.T) {
 	}
 	if status := g.Status(); status != StatusDisconnected {
 		t.Fatalf("status: %s, want Disconnected", status)
+	}
+}
+
+// A reconnect waiting to dial when Close comes ends with it: once the Gateway is open again, it neither dials nor
+// reports the open connection as its failure
+func TestGatewayReopenEndsWaitingReconnect(t *testing.T) {
+	t.Parallel()
+
+	failed := make(chan struct{})
+	reported := make(chan error, 1)
+	g := newTestGateway(t, func(n int, c *testConn) {
+		switch n {
+		case 0:
+			// drop the connection once READY is sent, as a network failure would
+			c.serve(time.Minute, func() { _ = c.conn.UnderlyingConn().Close() })
+		case 1:
+			// the reconnect's first try fails, so it waits before the next
+			_ = c.conn.UnderlyingConn().Close()
+			close(failed)
+		default:
+			c.serve(time.Minute, nil)
+		}
+	}, WithCloseHandler(func(_ Gateway, err error, _ bool) {
+		select {
+		case reported <- err:
+		default:
+		}
+	}))
+	openTestGateway(t, g)
+
+	select {
+	case <-failed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the gateway did not try to reconnect")
+	}
+
+	// the reconnect now waits a second before it tries again
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	g.Close(ctx)
+	openTestGateway(t, g)
+
+	select {
+	case err := <-reported:
+		t.Fatalf("the reconnect from before Close reported: %v", err)
+	case <-time.After(2500 * time.Millisecond):
+	}
+	if status := g.Status(); status != StatusReady {
+		t.Fatalf("status: %s, want Ready", status)
 	}
 }
 

@@ -18,23 +18,25 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/disgo/internal/ctxhelper"
 )
 
-// Version defines which discord API version disgo should use to connect to discord.
+// Version defines which Discord API version disgo should use to connect to the gateway.
+//
+// See: https://discord.com/developers/docs/reference#api-versioning-api-versions
 const Version = 10
 
 // URL is the default URL used to connect to the Discord gateway.
+//
+// See: https://discord.com/developers/docs/events/gateway#connecting
 const URL = "wss://gateway.discord.gg"
 
 const maximumConnectDelay = 60 * time.Second
 
-// errGatewayClosed stops a reconnect when the Gateway was closed since it began
-var errGatewayClosed = errors.New("gateway was closed")
-
 // Status is the state that the client is currently in.
 type Status int
 
-// IsConnected returns whether the Gateway is connected.
+// IsConnected returns whether the [Gateway] is connected.
 func (s Status) IsConnected() bool {
 	switch s {
 	case StatusWaitingForHello, StatusIdentifying, StatusWaitingForReady, StatusReady:
@@ -44,7 +46,7 @@ func (s Status) IsConnected() bool {
 	}
 }
 
-// String returns the string representation of the Status.
+// String returns the string representation of the [Status].
 func (s Status) String() string {
 	switch s {
 	case StatusUnconnected:
@@ -68,30 +70,30 @@ func (s Status) String() string {
 	}
 }
 
-// Indicates how far along the client is too connecting.
+// Status values indicating how far along the client is in connecting.
 const (
-	// StatusUnconnected is the initial state when a new Gateway is created.
+	// StatusUnconnected is the initial state when a new [Gateway] is created.
 	StatusUnconnected Status = iota
 
 	// StatusConnecting is the state when the client is connecting to the Discord gateway.
 	StatusConnecting
 
-	// StatusWaitingForHello is the state when the Gateway is waiting for the first OpcodeHello packet.
+	// StatusWaitingForHello is the state when the [Gateway] is waiting for the first [OpcodeHello] packet.
 	StatusWaitingForHello
 
-	// StatusIdentifying is the state when the Gateway received its first OpcodeHello packet and now sends a OpcodeIdentify packet.
+	// StatusIdentifying is the state when the [Gateway] received its first [OpcodeHello] packet and now sends a [OpcodeIdentify] packet.
 	StatusIdentifying
 
-	// StatusResuming is the state when the Gateway received its first OpcodeHello packet and now sends a OpcodeResume packet.
+	// StatusResuming is the state when the [Gateway] received its first [OpcodeHello] packet and now sends a [OpcodeResume] packet.
 	StatusResuming
 
-	// StatusWaitingForReady is the state when the Gateway received sent a OpcodeIdentify or OpcodeResume packet and now waits for a OpcodeDispatch with EventTypeReady packet.
+	// StatusWaitingForReady is the state when the [Gateway] sent a [OpcodeIdentify] or [OpcodeResume] packet and now waits for a [OpcodeDispatch] with [EventTypeReady] packet.
 	StatusWaitingForReady
 
-	// StatusReady is the state when the Gateway received a OpcodeDispatch with EventTypeReady packet.
+	// StatusReady is the state when the [Gateway] received a [OpcodeDispatch] with [EventTypeReady] packet.
 	StatusReady
 
-	// StatusDisconnected is the state when the Gateway is disconnected.
+	// StatusDisconnected is the state when the [Gateway] is disconnected.
 	// Either due to an error or because the Gateway was closed gracefully.
 	StatusDisconnected
 )
@@ -100,14 +102,16 @@ type (
 	// EventHandlerFunc is a function that is called when an event is received.
 	EventHandlerFunc func(gateway Gateway, eventType EventType, sequenceNumber int, event EventData)
 
-	// CreateFunc is a type that is used to create a new Gateway(s).
+	// CreateFunc is a type that is used to create new [Gateway] instances.
 	CreateFunc func(token string, eventHandlerFunc EventHandlerFunc, opts ...ConfigOpt) Gateway
 
-	// CloseHandlerFunc is a function that is called when the Gateway is closed.
+	// CloseHandlerFunc is a function that is called when the [Gateway] is closed.
 	CloseHandlerFunc func(gateway Gateway, err error, reconnect bool)
 )
 
-// Gateway is what is used to connect to discord.
+// Gateway is a single connection to the Discord Gateway, which is used to receive events and send gateway commands.
+//
+// See: https://discord.com/developers/docs/events/gateway
 type Gateway interface {
 	// ShardID returns the shard ID that this Gateway is configured to use.
 	ShardID() int
@@ -116,32 +120,35 @@ type Gateway interface {
 	ShardCount() int
 
 	// SessionID returns the session ID that is used by this Gateway.
-	// This may be nil if the Gateway was never connected to Discord, was gracefully closed with websocket.CloseNormalClosure or websocket.CloseGoingAway.
+	// This may be nil if the Gateway was never connected to Discord, was gracefully closed with [websocket.CloseNormalClosure] or [websocket.CloseGoingAway].
 	SessionID() *string
 
 	// LastSequenceReceived returns the last sequence number that was received by the Gateway.
-	// This may be nil if the Gateway was never connected to Discord, was gracefully closed with websocket.CloseNormalClosure or websocket.CloseGoingAway.
+	// This may be nil if the Gateway was never connected to Discord, was gracefully closed with [websocket.CloseNormalClosure] or [websocket.CloseGoingAway].
 	LastSequenceReceived() *int
 
-	// ResumeURL returns the resume url that was received by the Gateway
+	// ResumeURL returns the resume_gateway_url that was received by the Gateway in the [EventReady] event.
 	ResumeURL() *string
 
-	// Intents returns the Intents that are used by this Gateway.
+	// Intents returns the [Intents] that are used by this Gateway.
 	Intents() Intents
 
 	// Open connects this Gateway to the Discord API.
+	// It retries with backoff until it succeeds, ctx is done or the Gateway is closed.
 	Open(ctx context.Context) error
 
-	// Close gracefully closes the Gateway with the websocket.CloseNormalClosure code, and stops reconnecting until the
-	// next Open.
+	// Close gracefully closes the Gateway with the [websocket.CloseNormalClosure] code, and stops reconnecting until
+	// the next Open.
 	// If the context is done, the Gateway connection will be killed.
+	// It also stops a running reconnect.
 	Close(ctx context.Context)
 
 	// CloseWithCode closes the Gateway with the given code & message, and stops reconnecting until the next Open.
 	// If the context is done, the Gateway connection will be killed.
+	// It also stops a running reconnect.
 	CloseWithCode(ctx context.Context, code int, message string)
 
-	// Status returns the Status of the Gateway.
+	// Status returns the [Status] of the Gateway.
 	Status() Status
 
 	// Send sends a message to the Discord gateway with the opCode and data.
@@ -152,19 +159,20 @@ type Gateway interface {
 	// This is calculated by the time it takes to send a heartbeat and receive a heartbeat ack by discord.
 	Latency() time.Duration
 
-	// Presence returns a copy of the current presence of the Gateway: the one set with WithPresenceOpts, or the last
-	// one sent with OpcodePresenceUpdate. It is sent again when the Gateway identifies.
+	// Presence returns a copy of the current presence ([MessageDataPresenceUpdate]) of the Gateway: the one set with
+	// [WithPresenceOpts], or the last one sent with [OpcodePresenceUpdate]. It is sent again when the Gateway
+	// identifies.
 	Presence() *MessageDataPresenceUpdate
 }
 
 var _ Gateway = (*gatewayImpl)(nil)
 
-// New creates a new Gateway instance with the provided token, eventHandlerFunc, closeHandlerFunc and ConfigOpt(s).
+// New creates a new [Gateway] instance with the provided token, eventHandlerFunc and [ConfigOpt] options.
 func New(token string, eventHandlerFunc EventHandlerFunc, opts ...ConfigOpt) Gateway {
 	cfg := defaultConfig()
 	cfg.apply(opts)
 
-	return &gatewayImpl{
+	g := &gatewayImpl{
 		config:           cfg,
 		eventHandlerFunc: eventHandlerFunc,
 		token:            token,
@@ -175,6 +183,10 @@ func New(token string, eventHandlerFunc EventHandlerFunc, opts ...ConfigOpt) Gat
 			resumeURL: cfg.ResumeURL,
 		},
 	}
+	// the Gateway isn't open yet, so its lifetime starts out done
+	g.lifetimeCtx, g.lifetimeCancel = context.WithCancel(context.Background())
+	g.lifetimeCancel()
+	return g
 }
 
 // session holds the state required to resume a gateway session. Empty values mean there is nothing to resume.
@@ -194,8 +206,8 @@ type gatewayImpl struct {
 	token            string
 
 	conn            transport
+	rateLimiter     RateLimiter
 	connMu          sync.Mutex
-	closed          bool // set by Close, cleared by Open, under connMu: reconnects don't connect while it is set
 	heartbeatCancel context.CancelFunc
 	status          Status
 	statusMu        sync.Mutex
@@ -207,6 +219,11 @@ type gatewayImpl struct {
 	heartbeatMu           sync.Mutex // guards lastHeartbeatSent and lastHeartbeatReceived
 	lastHeartbeatSent     time.Time
 	lastHeartbeatReceived time.Time
+
+	// lifetimeCtx lives from Open until Close. Connecting and reconnecting stop when it's done.
+	lifetimeMu     sync.Mutex
+	lifetimeCtx    context.Context
+	lifetimeCancel context.CancelFunc
 }
 
 func (g *gatewayImpl) ShardID() int {
@@ -258,10 +275,26 @@ func (g *gatewayImpl) Intents() Intents {
 }
 
 func (g *gatewayImpl) Open(ctx context.Context) error {
-	g.connMu.Lock()
-	g.closed = false
-	g.connMu.Unlock()
+	g.lifetimeMu.Lock()
+	if g.lifetimeCtx.Err() != nil {
+		g.lifetimeCtx, g.lifetimeCancel = context.WithCancel(context.Background())
+	}
+	lifetimeCtx := g.lifetimeCtx
+	g.lifetimeMu.Unlock()
+
+	// stop opening when the Gateway is closed meanwhile
+	ctx, cancel := ctxhelper.Merge(ctx, lifetimeCtx)
+	defer cancel()
+
 	return g.doReconnect(ctx)
+}
+
+// lifetime returns the context that lives from Open until Close. It's done while the Gateway isn't open.
+func (g *gatewayImpl) lifetime() context.Context {
+	g.lifetimeMu.Lock()
+	defer g.lifetimeMu.Unlock()
+
+	return g.lifetimeCtx
 }
 
 func (g *gatewayImpl) open(ctx context.Context) error {
@@ -271,10 +304,6 @@ func (g *gatewayImpl) open(ctx context.Context) error {
 	if g.conn != nil {
 		g.connMu.Unlock()
 		return discord.ErrGatewayAlreadyConnected
-	}
-	if g.closed {
-		g.connMu.Unlock()
-		return errGatewayClosed
 	}
 	g.statusMu.Lock()
 	g.status = StatusConnecting
@@ -312,6 +341,7 @@ func (g *gatewayImpl) open(ctx context.Context) error {
 	if err != nil {
 		var body []byte
 		if rs != nil {
+			defer func() { _ = rs.Body.Close() }()
 			data, readErr := io.ReadAll(rs.Body)
 			if readErr != nil {
 				g.config.Logger.ErrorContext(ctx, "error while reading response body", slog.Any("err", readErr))
@@ -337,11 +367,8 @@ func (g *gatewayImpl) open(ctx context.Context) error {
 	// the heartbeat lives as long as this connection: closeWithCode cancels it together with closing the connection
 	heartbeatCtx, heartbeatCancel := context.WithCancel(context.Background())
 	g.heartbeatCancel = heartbeatCancel
-	// A new connection gets a fresh command budget, under connMu like every other use of the limiter. Only the
-	// default one: a limiter set with WithRateLimiter is its owner's, used as given
-	if g.config.ownRateLimiter {
-		g.config.RateLimiter = NewRateLimiter(g.config.RateLimiterConfigOpts...)
-	}
+	// A new connection gets a fresh command budget, under connMu like every other use of the limiter
+	g.rateLimiter = g.config.RateLimiterFunc()
 	g.connMu.Unlock()
 
 	g.statusMu.Lock()
@@ -382,9 +409,11 @@ func (g *gatewayImpl) Close(ctx context.Context) {
 }
 
 func (g *gatewayImpl) CloseWithCode(ctx context.Context, code int, message string) {
-	g.connMu.Lock()
-	g.closed = true
-	g.connMu.Unlock()
+	// cancelled first: an open waiting on the identify rate limiter or the dial holds connMu, which closeWithCode takes
+	g.lifetimeMu.Lock()
+	g.lifetimeCancel()
+	g.lifetimeMu.Unlock()
+
 	g.closeWithCode(ctx, code, message)
 }
 
@@ -397,7 +426,7 @@ func (g *gatewayImpl) closeWithCode(ctx context.Context, code int, message strin
 		g.heartbeatCancel()
 
 		// The rate limiter is left as it is: a send still waiting on it finds the connection gone and sends
-		// nothing, and the next connection starts the default one afresh
+		// nothing, and the next connection gets a fresh one
 		g.config.Logger.DebugContext(ctx, "closing gateway connection", slog.Int("code", code), slog.String("message", message))
 		if err := g.conn.WriteClose(code, message); err != nil && !errors.Is(err, websocket.ErrCloseSent) {
 			g.config.Logger.DebugContext(ctx, "error writing close code", slog.Any("err", err))
@@ -459,7 +488,7 @@ func (g *gatewayImpl) sendInternal(ctx context.Context, commandType RateLimiterC
 	// heartbeat takes: waited under it, one rate-limited command held heartbeats back until Discord dropped the
 	// connection. The limiter's own lock keeps sends in order
 	g.connMu.Lock()
-	conn, limiter := g.conn, g.config.RateLimiter
+	conn, limiter := g.conn, g.rateLimiter
 	g.connMu.Unlock()
 	if conn == nil {
 		return discord.ErrShardNotConnected
@@ -530,7 +559,7 @@ func (g *gatewayImpl) doReconnect(ctx context.Context) error {
 				return err
 			}
 		}
-		if errors.Is(err, discord.ErrGatewayAlreadyConnected) || errors.Is(err, errGatewayClosed) || errors.Is(err, discord.ErrGatewayPayload) {
+		if errors.Is(err, discord.ErrGatewayAlreadyConnected) || errors.Is(err, discord.ErrGatewayPayload) {
 			return err
 		}
 
@@ -542,6 +571,10 @@ func (g *gatewayImpl) doReconnect(ctx context.Context) error {
 			backoffIncrement++
 		}
 
+		// the Gateway was closed meanwhile, which failed the try
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		g.config.Logger.ErrorContext(ctx, "failed to reconnect gateway", slog.Any("err", err), slog.Int("try", try), slog.Duration("delay", delay))
 		g.statusMu.Lock()
 		g.status = StatusDisconnected
@@ -558,9 +591,9 @@ func (g *gatewayImpl) doReconnect(ctx context.Context) error {
 }
 
 func (g *gatewayImpl) reconnect() {
-	if err := g.doReconnect(context.Background()); err != nil {
-		if errors.Is(err, errGatewayClosed) {
-			g.config.Logger.Debug("gateway closed while reconnecting")
+	if err := g.doReconnect(g.lifetime()); err != nil {
+		// the Gateway was closed meanwhile, nothing to report
+		if errors.Is(err, context.Canceled) {
 			return
 		}
 		g.config.Logger.Error("failed to reopen gateway", slog.Any("err", err))

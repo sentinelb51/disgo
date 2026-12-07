@@ -328,6 +328,12 @@ func TestRateLimiterAfterClose(t *testing.T) {
 	}
 }
 
+func testRateLimiterConfig() rateLimiterConfig {
+	cfg := defaultRateLimiterConfig()
+	cfg.apply(nil)
+	return cfg
+}
+
 func TestRateLimiterUnlockRetryAfter(t *testing.T) {
 	for _, test := range []struct {
 		name       string
@@ -343,7 +349,7 @@ func TestRateLimiterUnlockRetryAfter(t *testing.T) {
 		{name: "route without bucket"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			limiter := &rateLimiterImpl{config: defaultRateLimiterConfig(), buckets: map[string]*bucket{}}
+			limiter := &rateLimiterImpl{config: testRateLimiterConfig(), buckets: map[string]*bucket{}}
 			endpoint := GetChannel.Compile(nil, 123)
 			if err := limiter.Wait(context.Background(), endpoint); err != nil {
 				t.Fatal(err)
@@ -396,7 +402,7 @@ func TestRateLimiterUnlockResetAfter(t *testing.T) {
 		{value: "2", delay: 2 * time.Second},
 	} {
 		t.Run(test.value, func(t *testing.T) {
-			limiter := &rateLimiterImpl{config: defaultRateLimiterConfig(), buckets: map[string]*bucket{}}
+			limiter := &rateLimiterImpl{config: testRateLimiterConfig(), buckets: map[string]*bucket{}}
 			endpoint := GetChannel.Compile(nil, 123)
 			if err := limiter.Wait(context.Background(), endpoint); err != nil {
 				t.Fatal(err)

@@ -7,10 +7,7 @@ import (
 )
 
 func defaultGatewayConfig() gatewayConfig {
-	return gatewayConfig{
-		Logger: slog.Default(),
-		Dialer: websocket.DefaultDialer,
-	}
+	return gatewayConfig{}
 }
 
 type gatewayConfig struct {
@@ -26,24 +23,30 @@ func (c *gatewayConfig) apply(opts []GatewayConfigOpt) {
 	for _, opt := range opts {
 		opt(c)
 	}
+	if c.Logger == nil {
+		c.Logger = slog.Default()
+	}
 	c.Logger = c.Logger.With(slog.String("name", "voice_conn_gateway"))
+	if c.Dialer == nil {
+		c.Dialer = websocket.DefaultDialer
+	}
 }
 
-// WithGatewayLogger sets the Gateway(s) used Logger.
+// WithGatewayLogger sets the [slog.Logger] used by the [Gateway].
 func WithGatewayLogger(logger *slog.Logger) GatewayConfigOpt {
 	return func(config *gatewayConfig) {
 		config.Logger = logger
 	}
 }
 
-// WithGatewayDialer sets the Gateway(s) used websocket.Dialer.
+// WithGatewayDialer sets the [websocket.Dialer] used by the [Gateway].
 func WithGatewayDialer(dialer *websocket.Dialer) GatewayConfigOpt {
 	return func(config *gatewayConfig) {
 		config.Dialer = dialer
 	}
 }
 
-// WithGatewayCloseObserver sets the Gateway(s) used CloseObserver.
+// WithGatewayCloseObserver sets the [CloseObserver] used by the [Gateway].
 func WithGatewayCloseObserver(observer CloseObserver) GatewayConfigOpt {
 	return func(config *gatewayConfig) {
 		config.Observer = observer

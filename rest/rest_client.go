@@ -22,7 +22,7 @@ import (
 // bytes, where encoding/json/v2 streams them into UnmarshalJSONFrom
 var decodeOptions = jsonv2.JoinOptions(jsonv1.DefaultOptionsV1(), jsonv1.ReportErrorsWithLegacySemantics(false))
 
-// NewClient constructs a new Client with the given config struct
+// NewClient constructs a new [Client] with the given bot token and [ClientConfigOpt] values.
 func NewClient(botToken string, opts ...ClientConfigOpt) Client {
 	cfg := defaultClientConfig()
 	cfg.apply(opts)
@@ -33,18 +33,21 @@ func NewClient(botToken string, opts ...ClientConfigOpt) Client {
 	}
 }
 
-// Client allows doing requests to different endpoints
+// Client allows doing requests to different endpoints.
 type Client interface {
-	// HTTPClient returns the http.Client the rest client uses
+	// HTTPClient returns the [http.Client] the rest client uses.
 	HTTPClient() *http.Client
 
-	// RateLimiter returns the RateLimiter the rest client uses
+	// RateLimiter returns the [RateLimiter] the rest client uses.
 	RateLimiter() RateLimiter
 
-	// Close closes the rest client and awaits all pending requests to finish. You can use a cancelling context to abort the waiting
+	// Close closes the rest client and awaits all pending requests to finish. You can use a cancelling context to abort the waiting.
 	Close(ctx context.Context)
 
-	// Do makes a request to the given CompiledAPIRoute and marshals the given any as json and unmarshalls the response into the given interface
+	// Do makes a request to the given [CompiledEndpoint], marshals rqBody as json (or sends it as form/multipart body)
+	// and unmarshals the response body into rsBody.
+	// Requests which receive a 429 response are retried, up to [RateLimiter.MaxRetries] attempts in total.
+	// Non 2xx responses are returned as *[Error].
 	Do(endpoint *CompiledEndpoint, rqBody any, rsBody any, opts ...RequestOpt) error
 }
 

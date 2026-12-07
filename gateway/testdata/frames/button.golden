@@ -110,6 +110,7 @@ gateway.Message{
             Image: nil
             Thumbnail: nil
             Video: nil
+            Audio: nil
             Provider: nil
             Author: nil
             Fields: [
@@ -197,6 +198,7 @@ gateway.Message{
         Poll: nil
         Call: nil
         SharedClientTheme: nil
+        Actor: nil
         Nonce: ""
       }
     }
