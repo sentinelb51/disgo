@@ -180,6 +180,10 @@ var (
 	//
 	// See: https://discord.com/developers/docs/resources/guild#search-guild-members
 	SearchMembers = NewEndpoint(http.MethodGet, "/guilds/{guild.id}/members/search")
+	// SearchGuildMembers is the Discord client's "Search Guild Members" endpoint, which Discord doesn't document.
+	//
+	// See: https://docs.discord.food/resources/guild#search-guild-members
+	SearchGuildMembers = NewEndpoint(http.MethodPost, "/guilds/{guild.id}/members-search")
 	// AddMember is the "Add Guild Member" endpoint.
 	//
 	// See: https://discord.com/developers/docs/resources/guild#add-guild-member

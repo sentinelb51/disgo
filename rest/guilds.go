@@ -239,6 +239,19 @@ type Guilds interface {
 	//
 	// See: https://discord.com/developers/docs/resources/message#search-guild-messages
 	SearchGuildMessages(ctx context.Context, guildID snowflake.ID, query discord.GuildMessagesSearch, opts ...RequestOpt) (*discord.GuildMessagesSearchResult, error)
+
+	// SearchGuildMembers returns the members matching a [discord.GuildMembersSearch], each with how they joined the
+	// guild ([discord.SupplementalMember]): the invite code, its inviter and the [discord.JoinSourceType]. Unlike
+	// [Members.SearchMembers], it filters by roles, join time and source, and pages through every member.
+	// Requires the [discord.PermissionManageGuild] permission.
+	// The [discord.Member.GuildID] of the returned members is populated by disgo.
+	//
+	// Discord doesn't document this endpoint: it is the one the Discord client's Members page uses, and it serves bots.
+	// Its search index lags behind the guild, so a member who joined moments ago may not be found yet. While the guild
+	// is not yet indexed, disgo waits and retries as [Guilds.SearchGuildMessages] does.
+	//
+	// See: https://docs.discord.food/resources/guild#search-guild-members
+	SearchGuildMembers(ctx context.Context, guildID snowflake.ID, search discord.GuildMembersSearch, opts ...RequestOpt) (*discord.GuildMembersSearchResult, error)
 }
 
 type guildImpl struct {
@@ -515,22 +528,61 @@ func (s *guildImpl) UpdateGuildIncidentActions(guildID snowflake.ID, actionsUpda
 // It retries the request while Discord responds with [JSONErrorCodeIndexNotYetAvailable].
 func (s *guildImpl) SearchGuildMessages(ctx context.Context, guildID snowflake.ID, query discord.GuildMessagesSearch, opts ...RequestOpt) (*discord.GuildMessagesSearchResult, error) {
 	opts = append([]RequestOpt{WithCtx(ctx)}, opts...)
+	var result discord.GuildMessagesSearchResult
+	err := searchIndexed(ctx, func() (discord.GuildMessageSearchIndexing, error) {
+		result = discord.GuildMessagesSearchResult{}
+		err := s.client.Do(SearchGuildMessages.Compile(query.ToQueryValues(), guildID), nil, &result, opts...)
+		return result.GuildMessageSearchIndexing, err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+// SearchGuildMembers implements [Guilds.SearchGuildMembers].
+func (s *guildImpl) SearchGuildMembers(ctx context.Context, guildID snowflake.ID, search discord.GuildMembersSearch, opts ...RequestOpt) (*discord.GuildMembersSearchResult, error) {
+	opts = append([]RequestOpt{WithCtx(ctx)}, opts...)
+	// Discord answers a guild not yet indexed with the message search's indexing body
+	var result struct {
+		discord.GuildMembersSearchResult
+		discord.GuildMessageSearchIndexing
+	}
+	err := searchIndexed(ctx, func() (discord.GuildMessageSearchIndexing, error) {
+		result.GuildMembersSearchResult, result.GuildMessageSearchIndexing = discord.GuildMembersSearchResult{}, discord.GuildMessageSearchIndexing{}
+		err := s.client.Do(SearchGuildMembers.Compile(nil, guildID), search, &result, opts...)
+		return result.GuildMessageSearchIndexing, err
+	})
+	if err != nil {
+		return nil, err
+	}
+	for i := range result.Members {
+		result.Members[i].Member.GuildID = guildID
+	}
+	return &result.GuildMembersSearchResult, nil
+}
+
+// searchIndexed runs a search until Discord has indexed the guild for it: while it answers 202 with
+// [JSONErrorCodeIndexNotYetAvailable], it waits the RetryAfter given, or a second, and searches again.
+func searchIndexed(ctx context.Context, search func() (discord.GuildMessageSearchIndexing, error)) error {
 	for {
-		var result discord.GuildMessagesSearchResult
-		if err := s.client.Do(SearchGuildMessages.Compile(query.ToQueryValues(), guildID), nil, &result, opts...); err != nil {
-			return nil, err
+		indexing, err := search()
+		if err != nil {
+			return err
 		}
-		if result.Code != int(JSONErrorCodeIndexNotYetAvailable) {
-			return &result, nil
+		if indexing.Code != int(JSONErrorCodeIndexNotYetAvailable) {
+			return nil
 		}
-		retryAfter := time.Duration(result.RetryAfter) * time.Second
+		retryAfter := time.Duration(indexing.RetryAfter) * time.Second
 		if retryAfter <= 0 {
 			retryAfter = time.Second
 		}
+		timer := time.NewTimer(retryAfter)
 		select {
 		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-time.After(retryAfter):
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
 		}
 	}
 }
