@@ -650,9 +650,9 @@ func TestGatewayReconnectBegunBeforeClose(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	// what the read loop does before it starts the reconnect, whose goroutine runs only after Close
-	g.closeWithCode(ctx, websocket.CloseServiceRestart, "reconnecting")
+	lifetime := g.closeWithCode(ctx, nil, websocket.CloseServiceRestart, "reconnecting")
 	g.Close(ctx)
-	g.reconnect()
+	g.reconnect(lifetime)
 
 	if status := g.Status(); status != StatusDisconnected {
 		t.Fatalf("status: %s, want Disconnected", status)

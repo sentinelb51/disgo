@@ -48,7 +48,7 @@ func TestSendWaitOutlivesConnection(t *testing.T) {
 
 	sent := make(chan error, 1)
 	go func() {
-		sent <- g.sendInternal(context.Background(), InternalCommandType, OpcodeHeartbeat, MessageDataHeartbeat(1))
+		sent <- g.sendInternal(context.Background(), nil, InternalCommandType, OpcodeHeartbeat, MessageDataHeartbeat(1))
 	}()
 
 	<-limiter.waiting
@@ -67,10 +67,10 @@ func TestSendWaitOutlivesConnection(t *testing.T) {
 func TestSendToConnectionNotReady(t *testing.T) {
 	g, conn := sendGateway(StatusWaitingForHello, NewRateLimiter())
 
-	if err := g.sendInternal(context.Background(), NormalCommandType, OpcodeRequestGuildMembers, MessageDataRequestGuildMembers{}); !errors.Is(err, discord.ErrShardNotReady) {
+	if err := g.sendInternal(context.Background(), nil, NormalCommandType, OpcodeRequestGuildMembers, MessageDataRequestGuildMembers{}); !errors.Is(err, discord.ErrShardNotReady) {
 		t.Errorf("command: %v", err)
 	}
-	if err := g.sendInternal(context.Background(), InternalCommandType, OpcodeHeartbeat, MessageDataHeartbeat(1)); err != nil {
+	if err := g.sendInternal(context.Background(), nil, InternalCommandType, OpcodeHeartbeat, MessageDataHeartbeat(1)); err != nil {
 		t.Errorf("heartbeat: %v", err)
 	}
 	if len(conn.written) != 1 || conn.written[0] != OpcodeHeartbeat {
