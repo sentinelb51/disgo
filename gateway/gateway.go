@@ -313,6 +313,10 @@ func (g *gatewayImpl) open(ctx context.Context) error {
 	if !s.canResume() {
 		if err := g.config.IdentifyRateLimiter.Wait(ctx, g.config.ShardID); err != nil {
 			g.config.Logger.ErrorContext(ctx, "failed to wait for identify rate limiter", slog.Any("err", err))
+			// failed before it had a connection: the Gateway is left disconnected, as it was
+			g.statusMu.Lock()
+			g.status = StatusDisconnected
+			g.statusMu.Unlock()
 			g.connMu.Unlock()
 			return fmt.Errorf("failed to wait for identify rate limiter: %w", err)
 		}
@@ -354,6 +358,9 @@ func (g *gatewayImpl) open(ctx context.Context) error {
 			slog.String("url", gatewayURL),
 			slog.String("body", string(body)),
 		)
+		g.statusMu.Lock()
+		g.status = StatusDisconnected
+		g.statusMu.Unlock()
 		g.connMu.Unlock()
 		return err
 	}
@@ -544,6 +551,10 @@ func (g *gatewayImpl) doReconnect(ctx context.Context) error {
 	var backoffIncrement int
 
 	for try := 0; ; try++ {
+		// closed meanwhile, or a reconnect begun just before Close
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		// The first try goes at once: Open, and a reconnect after Discord asked for one or the connection dropped,
 		// waits only once a try has failed
 		err := g.open(ctx)
@@ -576,9 +587,6 @@ func (g *gatewayImpl) doReconnect(ctx context.Context) error {
 			return ctx.Err()
 		}
 		g.config.Logger.ErrorContext(ctx, "failed to reconnect gateway", slog.Any("err", err), slog.Int("try", try), slog.Duration("delay", delay))
-		g.statusMu.Lock()
-		g.status = StatusDisconnected
-		g.statusMu.Unlock()
 
 		timer := time.NewTimer(delay)
 		select {

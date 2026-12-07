@@ -7,12 +7,14 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"runtime"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -600,6 +602,63 @@ func TestGatewayCloseStopsReconnect(t *testing.T) {
 	}
 	if status := g.Status(); status != StatusDisconnected {
 		t.Fatalf("status: %s, want Disconnected", status)
+	}
+}
+
+// An Open whose context ends before it has a connection leaves the Gateway disconnected, not connecting
+func TestGatewayFailedOpenDisconnected(t *testing.T) {
+	t.Parallel()
+
+	// accepts the connection but never answers the upgrade
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			defer conn.Close()
+		}
+	}()
+
+	g := New("token", nil, WithURL("ws://"+listener.Addr().String()), WithLogger(slog.New(slog.DiscardHandler)))
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	if err = g.Open(ctx); err == nil {
+		t.Fatal("open succeeded")
+	}
+	if status := g.Status(); status != StatusDisconnected {
+		t.Fatalf("status: %s, want Disconnected", status)
+	}
+}
+
+// A reconnect the read loop began just before Close doesn't connect once it runs: the Gateway stays disconnected
+func TestGatewayReconnectBegunBeforeClose(t *testing.T) {
+	t.Parallel()
+
+	var connections atomic.Int32
+	g := newTestGateway(t, func(n int, c *testConn) {
+		connections.Add(1)
+		c.serve(time.Minute, nil)
+	}).(*gatewayImpl)
+	openTestGateway(t, g)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	// what the read loop does before it starts the reconnect, whose goroutine runs only after Close
+	g.closeWithCode(ctx, websocket.CloseServiceRestart, "reconnecting")
+	g.Close(ctx)
+	g.reconnect()
+
+	if status := g.Status(); status != StatusDisconnected {
+		t.Fatalf("status: %s, want Disconnected", status)
+	}
+	if n := connections.Load(); n != 1 {
+		t.Fatalf("%d connections, want only the first", n)
 	}
 }
 
