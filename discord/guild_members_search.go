@@ -54,7 +54,9 @@ type MemberSearchFilter struct {
 	SafetySignals *MemberSafetySignals `json:"safety_signals,omitempty"`
 	// IsPending matches whether the member has yet to pass the guild's membership screening.
 	IsPending *bool `json:"is_pending,omitempty"`
-	// DidRejoin matches whether the member left the guild and joined it again.
+	// DidRejoin matches whether the member left the guild and joined it again. It is the only way to tell: Discord
+	// leaves [MemberFlagDidRejoin] unset on the members it matches, here and from the get member endpoint alike (34 of
+	// 34 in one guild, 2026-12-09), so a member's Flags read as never having rejoined.
 	DidRejoin *bool `json:"did_rejoin,omitempty"`
 	// JoinSourceType matches how the member joined the guild: Or.
 	JoinSourceType *SearchQuery[JoinSourceType] `json:"join_source_type,omitempty"`
@@ -101,7 +103,9 @@ type MemberSearchCursor struct {
 type GuildMembersSearchResult struct {
 	GuildID snowflake.ID         `json:"guild_id"`
 	Members []SupplementalMember `json:"members"`
-	// PageResultCount is the number of members in Members.
+	// PageResultCount is the number of members Discord counts in this page. Members may hold fewer: Discord leaves
+	// some out (998 of 1000 in one guild, 2026-12-09), so the page is the last only when PageResultCount, not
+	// len(Members), is under the search's Limit.
 	PageResultCount int `json:"page_result_count"`
 	// TotalResultCount is the number of members matching the search.
 	TotalResultCount int `json:"total_result_count"`
@@ -111,6 +115,7 @@ type GuildMembersSearchResult struct {
 //
 // See: https://docs.discord.food/resources/guild#supplemental-guild-member-object
 type SupplementalMember struct {
+	// Member's Flags never carry [MemberFlagDidRejoin]: search with [MemberSearchFilter.DidRejoin] to find rejoins.
 	Member         Member         `json:"member"`
 	JoinSourceType JoinSourceType `json:"join_source_type"`
 	// SourceInviteCode is the code of the invite or vanity URL the member joined with.

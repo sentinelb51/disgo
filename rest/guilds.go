@@ -248,7 +248,10 @@ type Guilds interface {
 	//
 	// Discord doesn't document this endpoint: it is the one the Discord client's Members page uses, and it serves bots.
 	// Its search index lags behind the guild, so a member who joined moments ago may not be found yet. While the guild
-	// is not yet indexed, disgo waits and retries as [Guilds.SearchGuildMessages] does.
+	// is not yet indexed, disgo waits and retries as [Guilds.SearchGuildMessages] does. Besides the route's 10 requests
+	// per 10 seconds per guild, a user-scoped limit spans all of a bot's guilds, its bucket shown only on its 429: sent
+	// back to back, the eighth request within 2 seconds was refused; spaced 0.6 seconds apart, 20 in a row passed
+	// (2026-12-09).
 	//
 	// See: https://docs.discord.food/resources/guild#search-guild-members
 	SearchGuildMembers(ctx context.Context, guildID snowflake.ID, search discord.GuildMembersSearch, opts ...RequestOpt) (*discord.GuildMembersSearchResult, error)
